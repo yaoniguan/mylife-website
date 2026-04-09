@@ -1,0 +1,8 @@
+node_modules/
+dist/
+src/**/*.js
+tsconfig.tsbuildinfo
+
+.env
+.env.*
+!.env.example

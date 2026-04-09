@@ -1,0 +1,15 @@
+node_modules/
+
+.env
+.env.*
+!.env.example
+
+backend/dist/
+backend/uploads/
+
+frontend/dist/
+frontend/tsconfig.tsbuildinfo
+frontend/src/**/*.js
+
+tmp_backend_out.log
+tmp_backend_err.log

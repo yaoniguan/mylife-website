@@ -1,0 +1,164 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+}
+
+enum NoteCategory {
+  LIFE
+  STUDY
+}
+
+enum NoteStatus {
+  DRAFT
+  PUBLISHED
+}
+
+enum RepeatType {
+  NONE
+  DAILY
+  WEEKLY
+  MONTHLY
+  YEARLY
+}
+
+enum BookStatus {
+  READING
+  FINISHED
+}
+
+enum VideoType {
+  EMBED
+  UPLOAD
+}
+
+model User {
+  id           Int      @id @default(autoincrement())
+  username     String   @unique @db.VarChar(50)
+  passwordHash String   @map("password_hash") @db.VarChar(255)
+  email        String?  @db.VarChar(100)
+  role         Role     @default(ADMIN)
+  createdAt    DateTime @default(now()) @map("created_at")
+  lastLogin    DateTime? @map("last_login")
+
+  @@map("users")
+}
+
+model Note {
+  id           Int          @id @default(autoincrement())
+  title        String       @db.VarChar(200)
+  content      String       @db.Text
+  category     NoteCategory
+  tags         String?      @db.Text
+  coverImage   String?      @map("cover_image") @db.VarChar(500)
+  status       NoteStatus   @default(DRAFT)
+  viewPassword String?      @map("view_password") @db.VarChar(100)
+  createdAt    DateTime     @default(now()) @map("created_at")
+  updatedAt    DateTime     @updatedAt @map("updated_at")
+  publishedAt  DateTime?    @map("published_at")
+
+  @@index([category])
+  @@index([status])
+  @@map("notes")
+}
+
+model Album {
+  id           Int      @id @default(autoincrement())
+  name         String   @db.VarChar(100)
+  description  String?  @db.Text
+  viewPassword String?  @map("view_password") @db.VarChar(100)
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  photos       Photo[]
+
+  @@map("albums")
+}
+
+model Photo {
+  id           Int      @id @default(autoincrement())
+  albumId      Int      @map("album_id")
+  url          String   @db.VarChar(500)
+  thumbnailUrl String?  @map("thumbnail_url") @db.VarChar(500)
+  description  String?  @db.Text
+  takenAt      DateTime? @map("taken_at")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  album        Album    @relation(fields: [albumId], references: [id], onDelete: Cascade)
+
+  @@map("photos")
+}
+
+model Todo {
+  id           Int         @id @default(autoincrement())
+  title        String      @db.VarChar(200)
+  description  String?     @db.Text
+  category     NoteCategory
+  isCompleted  Boolean     @default(false) @map("is_completed")
+  dueDate      DateTime    @map("due_date")
+  dueTime      DateTime?   @map("due_time")
+  repeatType   RepeatType  @default(NONE) @map("repeat_type")
+  parentId     Int?        @map("parent_id")
+  createdAt    DateTime    @default(now()) @map("created_at")
+  completedAt  DateTime?   @map("completed_at")
+
+  parent       Todo?       @relation("SubTodos", fields: [parentId], references: [id])
+  subtasks     Todo[]      @relation("SubTodos")
+
+  @@index([dueDate])
+  @@index([isCompleted])
+  @@map("todos")
+}
+
+model Book {
+  id           Int        @id @default(autoincrement())
+  title        String     @db.VarChar(200)
+  author       String?    @db.VarChar(100)
+  coverUrl     String?    @map("cover_url") @db.VarChar(500)
+  status       BookStatus @default(READING)
+  reflection   String?    @db.Text
+  displayOrder Int        @default(0) @map("display_order")
+  createdAt    DateTime   @default(now()) @map("created_at")
+
+  @@index([displayOrder])
+  @@map("books")
+}
+
+model DailyQuote {
+  id          Int      @id @default(autoincrement())
+  content     String   @db.Text
+  displayDate DateTime @map("display_date") @db.Date
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@unique([displayDate])
+  @@map("daily_quotes")
+}
+
+model Video {
+  id           Int       @id @default(autoincrement())
+  title        String    @db.VarChar(200)
+  url          String    @db.VarChar(500)
+  type         VideoType @default(EMBED)
+  thumbnailUrl String?   @map("thumbnail_url") @db.VarChar(500)
+  displayOrder Int       @default(0) @map("display_order")
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  @@index([displayOrder])
+  @@map("videos")
+}
+
+model FeaturedImage {
+  id           Int      @id @default(autoincrement())
+  url          String   @db.VarChar(500)
+  displayOrder Int      @default(0) @map("display_order")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  @@index([displayOrder])
+  @@map("featured_images")
+}
