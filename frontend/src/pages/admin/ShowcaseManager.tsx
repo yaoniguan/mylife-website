@@ -12,8 +12,29 @@ import type { Book, DailyQuote, FeaturedImage, Video } from "../../types";
 type TabKey = "books" | "videos" | "quotes" | "images";
 
 type EditState =
-  | { kind: "book"; data: { id: number; title: string; author: string; status: "READING" | "FINISHED"; displayOrder: number } }
-  | { kind: "video"; data: { id: number; title: string; type: "EMBED" | "UPLOAD"; url: string; displayOrder: number } }
+  | {
+      kind: "book";
+      data: {
+        id: number;
+        title: string;
+        author: string;
+        coverUrl: string;
+        reflection: string;
+        status: "READING" | "FINISHED";
+        displayOrder: number;
+      };
+    }
+  | {
+      kind: "video";
+      data: {
+        id: number;
+        title: string;
+        type: "EMBED" | "UPLOAD";
+        url: string;
+        thumbnailUrl: string;
+        displayOrder: number;
+      };
+    }
   | { kind: "quote"; data: { id: number; content: string; displayDate: string } }
   | { kind: "image"; data: { id: number; url: string; displayOrder: number } }
   | null;
@@ -32,11 +53,14 @@ export function ShowcaseManagerPage() {
 
   const [bookTitle, setBookTitle] = useState("");
   const [bookAuthor, setBookAuthor] = useState("");
+  const [bookCoverUrl, setBookCoverUrl] = useState("");
+  const [bookReflection, setBookReflection] = useState("");
   const [bookStatus, setBookStatus] = useState<"READING" | "FINISHED">("READING");
 
   const [videoTitle, setVideoTitle] = useState("");
   const [videoType, setVideoType] = useState<"EMBED" | "UPLOAD">("EMBED");
   const [videoUrl, setVideoUrl] = useState("");
+  const [videoThumbnailUrl, setVideoThumbnailUrl] = useState("");
   const [videoFile, setVideoFile] = useState<File | null>(null);
 
   const [quoteContent, setQuoteContent] = useState("");
@@ -96,6 +120,8 @@ export function ShowcaseManagerPage() {
         {
           title: bookTitle.trim(),
           author: bookAuthor.trim() || null,
+          coverUrl: bookCoverUrl.trim() || null,
+          reflection: bookReflection.trim() || null,
           status: bookStatus,
           displayOrder: books.length + 1,
         },
@@ -103,6 +129,8 @@ export function ShowcaseManagerPage() {
       );
       setBookTitle("");
       setBookAuthor("");
+      setBookCoverUrl("");
+      setBookReflection("");
     }, "书籍已创建");
   };
 
@@ -128,6 +156,7 @@ export function ShowcaseManagerPage() {
           title: videoTitle.trim(),
           type: videoType,
           url: finalUrl,
+          thumbnailUrl: videoThumbnailUrl.trim() || null,
           displayOrder: videos.length + 1,
         },
         token,
@@ -135,6 +164,7 @@ export function ShowcaseManagerPage() {
 
       setVideoTitle("");
       setVideoUrl("");
+      setVideoThumbnailUrl("");
       setVideoFile(null);
     }, "视频已创建");
   };
@@ -195,6 +225,8 @@ export function ShowcaseManagerPage() {
           {
             title: editing.data.title.trim(),
             author: editing.data.author.trim() || null,
+            coverUrl: editing.data.coverUrl.trim() || null,
+            reflection: editing.data.reflection.trim() || null,
             status: editing.data.status,
             displayOrder: editing.data.displayOrder,
           },
@@ -210,6 +242,7 @@ export function ShowcaseManagerPage() {
             title: editing.data.title.trim(),
             type: editing.data.type,
             url: editing.data.url.trim(),
+            thumbnailUrl: editing.data.thumbnailUrl.trim() || null,
             displayOrder: editing.data.displayOrder,
           },
           token,
@@ -300,6 +333,7 @@ export function ShowcaseManagerPage() {
             <div className="form-grid">
               <label>书名<input value={bookTitle} onChange={(e) => setBookTitle(e.target.value)} required /></label>
               <label>作者<input value={bookAuthor} onChange={(e) => setBookAuthor(e.target.value)} /></label>
+              <label>封面 URL<input value={bookCoverUrl} onChange={(e) => setBookCoverUrl(e.target.value)} placeholder="https://..." /></label>
               <label>
                 状态
                 <select value={bookStatus} onChange={(e) => setBookStatus(e.target.value as "READING" | "FINISHED")}>
@@ -307,6 +341,7 @@ export function ShowcaseManagerPage() {
                   <option value="FINISHED">已读完</option>
                 </select>
               </label>
+              <label>读后感/摘记<textarea value={bookReflection} onChange={(e) => setBookReflection(e.target.value)} rows={3} /></label>
             </div>
             <button className="btn" disabled={submitting}>{submitting ? "处理中..." : "新增书籍"}</button>
           </form>
@@ -317,10 +352,12 @@ export function ShowcaseManagerPage() {
           <div className="grid">
             {filteredBooks.map((item) => (
               <article className="card card-inner" key={item.id}>
+                {item.coverUrl ? <img src={resolveAssetUrl(item.coverUrl)} alt={item.title} className="admin-thumb" /> : null}
                 <strong>{item.title}</strong>
                 <p>{item.author ?? "未知作者"} · {item.status === "READING" ? "阅读中" : "已读完"}</p>
+                {item.reflection ? <p>{item.reflection}</p> : null}
                 <div className="toolbar">
-                  <button className="btn" onClick={() => setEditing({ kind: "book", data: { id: item.id, title: item.title, author: item.author ?? "", status: item.status, displayOrder: item.displayOrder } })}>编辑</button>
+                  <button className="btn" onClick={() => setEditing({ kind: "book", data: { id: item.id, title: item.title, author: item.author ?? "", coverUrl: item.coverUrl ?? "", reflection: item.reflection ?? "", status: item.status, displayOrder: item.displayOrder } })}>编辑</button>
                   <button className="btn secondary" onClick={() => setPendingDelete({ path: `/admin/books/${item.id}`, label: item.title })}>删除</button>
                 </div>
               </article>
@@ -348,6 +385,7 @@ export function ShowcaseManagerPage() {
               ) : (
                 <label>视频文件<input type="file" accept="video/*" onChange={(e: ChangeEvent<HTMLInputElement>) => setVideoFile(e.target.files?.[0] ?? null)} required /></label>
               )}
+              <label>缩略图 URL<input value={videoThumbnailUrl} onChange={(e) => setVideoThumbnailUrl(e.target.value)} placeholder="https://..." /></label>
             </div>
             <button className="btn" disabled={submitting}>{submitting ? "处理中..." : "新增视频"}</button>
           </form>
@@ -358,10 +396,11 @@ export function ShowcaseManagerPage() {
           <div className="grid">
             {filteredVideos.map((item) => (
               <article className="card card-inner" key={item.id}>
+                {item.thumbnailUrl ? <img src={resolveAssetUrl(item.thumbnailUrl)} alt={item.title} className="admin-thumb" /> : null}
                 <strong>{item.title}</strong>
                 <p>{item.type}</p>
                 <div className="toolbar">
-                  <button className="btn" onClick={() => setEditing({ kind: "video", data: { id: item.id, title: item.title, type: item.type, url: item.url, displayOrder: item.displayOrder } })}>编辑</button>
+                  <button className="btn" onClick={() => setEditing({ kind: "video", data: { id: item.id, title: item.title, type: item.type, url: item.url, thumbnailUrl: item.thumbnailUrl ?? "", displayOrder: item.displayOrder } })}>编辑</button>
                   <button className="btn secondary" onClick={() => setPendingDelete({ path: `/admin/videos/${item.id}`, label: item.title })}>删除</button>
                 </div>
               </article>
@@ -452,6 +491,7 @@ export function ShowcaseManagerPage() {
           <>
             <label>书名<input value={editing.data.title} onChange={(e) => setEditing({ ...editing, data: { ...editing.data, title: e.target.value } })} required /></label>
             <label>作者<input value={editing.data.author} onChange={(e) => setEditing({ ...editing, data: { ...editing.data, author: e.target.value } })} /></label>
+            <label>封面 URL<input value={editing.data.coverUrl} onChange={(e) => setEditing({ ...editing, data: { ...editing.data, coverUrl: e.target.value } })} /></label>
             <label>
               状态
               <select value={editing.data.status} onChange={(e) => setEditing({ ...editing, data: { ...editing.data, status: e.target.value as "READING" | "FINISHED" } })}>
@@ -459,6 +499,7 @@ export function ShowcaseManagerPage() {
                 <option value="FINISHED">已读完</option>
               </select>
             </label>
+            <label>读后感/摘记<textarea value={editing.data.reflection} onChange={(e) => setEditing({ ...editing, data: { ...editing.data, reflection: e.target.value } })} rows={3} /></label>
             <label>排序<input type="number" value={editing.data.displayOrder} onChange={(e) => setEditing({ ...editing, data: { ...editing.data, displayOrder: Number(e.target.value) || 0 } })} /></label>
           </>
         ) : null}
@@ -474,6 +515,7 @@ export function ShowcaseManagerPage() {
               </select>
             </label>
             <label>URL<input value={editing.data.url} onChange={(e) => setEditing({ ...editing, data: { ...editing.data, url: e.target.value } })} required /></label>
+            <label>缩略图 URL<input value={editing.data.thumbnailUrl} onChange={(e) => setEditing({ ...editing, data: { ...editing.data, thumbnailUrl: e.target.value } })} /></label>
             <label>排序<input type="number" value={editing.data.displayOrder} onChange={(e) => setEditing({ ...editing, data: { ...editing.data, displayOrder: Number(e.target.value) || 0 } })} /></label>
           </>
         ) : null}

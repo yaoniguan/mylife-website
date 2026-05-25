@@ -46,5 +46,8 @@ removeIfExists(path.join(root, "frontend", "tsconfig.tsbuildinfo"));
 removeIfExists(path.join(root, "backend", "dist"));
 removeIfExists(path.join(root, "tmp_backend_out.log"));
 removeIfExists(path.join(root, "tmp_backend_err.log"));
+removeIfExists(path.join(root, "dev-run.log"));
+removeIfExists(path.join(root, "start-local.log"));
+removeIfExists(path.join(root, "logs"));
 
 console.log("Clean complete.");

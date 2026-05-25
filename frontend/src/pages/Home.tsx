@@ -36,16 +36,15 @@ export function HomePage() {
           <AnimateOnView>
             <section className="card card-section">
               <h2 className="card-title">精选图片</h2>
-              <div className="grid grid-3">
-                {showcase.featuredImages.map((image) => (
-                  <img
-                    key={image.id}
-                    src={resolveAssetUrl(image.url)}
-                    alt="精选图片"
-                    style={{ width: "100%", borderRadius: 12, aspectRatio: "16 / 10", objectFit: "cover" }}
-                  />
-                ))}
-              </div>
+              {showcase.featuredImages.length ? (
+                <div className="grid grid-3">
+                  {showcase.featuredImages.map((image) => (
+                    <img key={image.id} src={resolveAssetUrl(image.url)} alt="精选图片" className="media-cover" />
+                  ))}
+                </div>
+              ) : (
+                <p className="empty-state">还没有精选图片。</p>
+              )}
             </section>
           </AnimateOnView>
 
@@ -59,40 +58,47 @@ export function HomePage() {
           <AnimateOnView delay={0.1}>
             <section className="card card-section">
               <h2 className="card-title">书籍展示</h2>
-              <div className="grid grid-3">
-                {showcase.books.map((book) => (
-                  <FadeInCard key={book.id}>
-                    <article className="card card-inner">
-                      <strong>{book.title}</strong>
-                      <p>{book.author ?? "未知作者"}</p>
-                      <small>{book.status === "READING" ? "阅读中" : "已读完"}</small>
-                    </article>
-                  </FadeInCard>
-                ))}
-              </div>
+              {showcase.books.length ? (
+                <div className="grid grid-3">
+                  {showcase.books.map((book) => (
+                    <FadeInCard key={book.id}>
+                      <article className="card card-inner showcase-book">
+                        {book.coverUrl ? <img src={resolveAssetUrl(book.coverUrl)} alt={book.title} className="book-cover" /> : null}
+                        <div>
+                          <strong>{book.title}</strong>
+                          <p>{book.author ?? "未知作者"}</p>
+                          <small>{book.status === "READING" ? "阅读中" : "已读完"}</small>
+                          {book.reflection ? <p className="showcase-note">{book.reflection}</p> : null}
+                        </div>
+                      </article>
+                    </FadeInCard>
+                  ))}
+                </div>
+              ) : (
+                <p className="empty-state">还没有书籍展示。</p>
+              )}
             </section>
           </AnimateOnView>
 
           <AnimateOnView delay={0.15}>
             <section className="card card-section">
               <h2 className="card-title">视频展示</h2>
-              <div className="grid grid-3">
-                {showcase.videos.map((video) => (
-                  <article className="card card-inner" key={video.id}>
-                    <strong>{video.title}</strong>
-                    {video.type === "EMBED" ? (
-                      <iframe
-                        src={video.url}
-                        title={video.title}
-                        style={{ width: "100%", aspectRatio: "16 / 9", border: 0, marginTop: 8, borderRadius: 8 }}
-                        allowFullScreen
-                      />
-                    ) : (
-                      <video controls style={{ width: "100%", marginTop: 8, borderRadius: 8 }} src={resolveAssetUrl(video.url)} />
-                    )}
-                  </article>
-                ))}
-              </div>
+              {showcase.videos.length ? (
+                <div className="grid grid-3">
+                  {showcase.videos.map((video) => (
+                    <article className="card card-inner" key={video.id}>
+                      <strong>{video.title}</strong>
+                      {video.type === "EMBED" ? (
+                        <iframe className="video-frame" src={video.url} title={video.title} allowFullScreen />
+                      ) : (
+                        <video controls className="video-frame" src={resolveAssetUrl(video.url)} poster={video.thumbnailUrl ? resolveAssetUrl(video.thumbnailUrl) : undefined} />
+                      )}
+                    </article>
+                  ))}
+                </div>
+              ) : (
+                <p className="empty-state">还没有视频展示。</p>
+              )}
             </section>
           </AnimateOnView>
 
@@ -121,24 +127,9 @@ export function HomePage() {
                   return (
                     <Link key={album.id} className="card card-inner" to={`/albums/${album.id}`}>
                       {cover ? (
-                        <img
-                          src={resolveAssetUrl(cover)}
-                          alt={album.name}
-                          style={{ width: "100%", borderRadius: 12, aspectRatio: "16 / 10", objectFit: "cover" }}
-                        />
+                        <img src={resolveAssetUrl(cover)} alt={album.name} className="media-cover" />
                       ) : (
-                        <div
-                          style={{
-                            width: "100%",
-                            borderRadius: 12,
-                            aspectRatio: "16 / 10",
-                            background: "#ebe6dd",
-                            display: "grid",
-                            placeItems: "center",
-                          }}
-                        >
-                          暂无封面
-                        </div>
+                        <div className="media-placeholder">暂无封面</div>
                       )}
                       <strong style={{ marginTop: 8, display: "block" }}>{album.name}</strong>
                       <small>照片数：{album.photoCount ?? 0}</small>
