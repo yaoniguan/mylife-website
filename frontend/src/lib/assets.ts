@@ -7,6 +7,9 @@ export function getAssetBase(): string {
 
 export function resolveAssetUrl(url?: string | null): string {
   if (!url) return "";
+  if (/^(data:|blob:)/i.test(url)) return url;
   if (/^https?:\/\//i.test(url)) return url;
-  return `${getAssetBase()}${url}`;
+
+  const normalizedUrl = url.startsWith("/") ? url : `/${url}`;
+  return `${getAssetBase()}${normalizedUrl}`;
 }

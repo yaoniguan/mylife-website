@@ -5,6 +5,7 @@ import { ok, fail } from "../lib/http.js";
 import { prisma } from "../lib/prisma.js";
 
 const router = Router();
+const HOME_SECTION_LIMIT = 12;
 
 const passwordSchema = z.object({ password: z.string().min(1) });
 const noteQuerySchema = z.object({
@@ -108,16 +109,16 @@ router.get("/health", (_req, res) => {
 router.get("/home/summary", async (_req, res, next) => {
   try {
     const [notes, albums, todos] = await Promise.all([
-      prisma.note.findMany({ where: { status: NoteStatus.PUBLISHED }, orderBy: { publishedAt: "desc" }, take: 5 }),
+      prisma.note.findMany({ where: { status: NoteStatus.PUBLISHED }, orderBy: { publishedAt: "desc" }, take: HOME_SECTION_LIMIT }),
       prisma.album.findMany({
         orderBy: { createdAt: "desc" },
-        take: 8,
+        take: HOME_SECTION_LIMIT,
         include: {
           photos: { orderBy: { createdAt: "asc" }, take: 1 },
           _count: { select: { photos: true } },
         },
       }),
-      prisma.todo.findMany({ where: { isCompleted: false }, orderBy: { dueDate: "asc" }, take: 8 }),
+      prisma.todo.findMany({ where: { isCompleted: false }, orderBy: { dueDate: "asc" }, take: HOME_SECTION_LIMIT }),
     ]);
 
     ok(res, {
@@ -327,9 +328,9 @@ router.get("/showcase", async (_req, res, next) => {
     today.setHours(0, 0, 0, 0);
 
     const [featuredImages, books, videos, todayQuote, latestQuote] = await Promise.all([
-      prisma.featuredImage.findMany({ orderBy: [{ displayOrder: "asc" }, { createdAt: "desc" }] }),
-      prisma.book.findMany({ orderBy: [{ displayOrder: "asc" }, { createdAt: "desc" }] }),
-      prisma.video.findMany({ orderBy: [{ displayOrder: "asc" }, { createdAt: "desc" }] }),
+      prisma.featuredImage.findMany({ orderBy: [{ displayOrder: "asc" }, { createdAt: "desc" }], take: HOME_SECTION_LIMIT }),
+      prisma.book.findMany({ orderBy: [{ displayOrder: "asc" }, { createdAt: "desc" }], take: HOME_SECTION_LIMIT }),
+      prisma.video.findMany({ orderBy: [{ displayOrder: "asc" }, { createdAt: "desc" }], take: HOME_SECTION_LIMIT }),
       prisma.dailyQuote.findFirst({ where: { displayDate: today }, orderBy: { createdAt: "desc" } }),
       prisma.dailyQuote.findFirst({ orderBy: { displayDate: "desc" } }),
     ]);
