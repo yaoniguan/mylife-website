@@ -1,8 +1,19 @@
-﻿import { FormEvent, useEffect, useState } from "react";
+﻿import { FormEvent, useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
 import { PageTransition } from "../components/animations/PageTransition";
 import { api } from "../lib/api";
 import type { Note } from "../types";
+
+function estimateReadingMinutes(content: string): number {
+  const words = content.trim().split(/\s+/).filter(Boolean).length;
+  return Math.max(1, Math.ceil(words / 250));
+}
+
+function formatDate(value?: string | null): string {
+  if (!value) return "-";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "-" : date.toLocaleString();
+}
 
 export function NoteDetailPage() {
   const { id } = useParams();
@@ -12,7 +23,7 @@ export function NoteDetailPage() {
   const [password, setPassword] = useState("");
 
   useEffect(() => {
-    api.get<Note>(`/notes/${noteId}`).then(setNote).catch((e) => setError(e.message));
+    api.get<Note>(`/notes/${noteId}`).then(setNote).catch((e) => setError((e as Error).message));
   }, [noteId]);
 
   const verify = async (e: FormEvent) => {
@@ -26,11 +37,23 @@ export function NoteDetailPage() {
     }
   };
 
+  const readingMinutes = useMemo(() => (note ? estimateReadingMinutes(note.content) : 0), [note]);
+
   if (note) {
     return (
       <PageTransition>
         <h1 className="section-title">{note.title}</h1>
-        <article className="card" dangerouslySetInnerHTML={{ __html: note.content }} />
+        <section className="card" style={{ display: "grid", gap: 8 }}>
+          <small>分类：{note.category === "LIFE" ? "生活" : "学习"}</small>
+          <small>阅读时长：约 {readingMinutes} 分钟</small>
+          <small>更新时间：{formatDate(note.updatedAt)}</small>
+          <small>{note.tags.length ? `标签：${note.tags.join(" / ")}` : "标签：无"}</small>
+          {note.summary ? <p>{note.summary}</p> : null}
+        </section>
+
+        <article className="card" style={{ whiteSpace: "pre-wrap", lineHeight: 1.7 }}>
+          {note.content}
+        </article>
       </PageTransition>
     );
   }
@@ -40,8 +63,13 @@ export function NoteDetailPage() {
       <h1 className="section-title">笔记详情</h1>
       <p>{error || "加载中..."}</p>
       <form className="card" onSubmit={verify}>
-        <label>内容密码<input value={password} onChange={(e) => setPassword(e.target.value)} /></label>
-        <button className="btn" type="submit">验证并查看</button>
+        <label>
+          内容密码
+          <input value={password} onChange={(e) => setPassword(e.target.value)} />
+        </label>
+        <button className="btn" type="submit">
+          验证并查看
+        </button>
       </form>
     </PageTransition>
   );

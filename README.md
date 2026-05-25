@@ -27,6 +27,7 @@ cp frontend/.env.example frontend/.env
 pnpm --filter backend prisma:generate
 pnpm --filter backend prisma:migrate --name init_local
 pnpm --filter backend seed:admin
+pnpm --filter backend seed:demo
 ```
 
 4. Run frontend + backend
@@ -48,3 +49,4 @@ Showcase: `GET http://localhost:4000/api/showcase`
 
 - `pnpm check`: frontend/backend type check
 - `pnpm clean`: clean generated artifacts and temp files
+- `pnpm --filter backend seed:demo`: append a full demo dataset for local preview

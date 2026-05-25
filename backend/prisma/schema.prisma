@@ -29,6 +29,13 @@ enum RepeatType {
   YEARLY
 }
 
+enum TodoPriority {
+  P1
+  P2
+  P3
+  P4
+}
+
 enum BookStatus {
   READING
   FINISHED
@@ -54,6 +61,7 @@ model User {
 model Note {
   id           Int          @id @default(autoincrement())
   title        String       @db.VarChar(200)
+  summary      String?      @db.VarChar(500)
   content      String       @db.Text
   category     NoteCategory
   tags         String?      @db.Text
@@ -73,6 +81,7 @@ model Album {
   id           Int      @id @default(autoincrement())
   name         String   @db.VarChar(100)
   description  String?  @db.Text
+  coverUrl     String?  @map("cover_url") @db.VarChar(500)
   viewPassword String?  @map("view_password") @db.VarChar(100)
   createdAt    DateTime @default(now()) @map("created_at")
 
@@ -100,6 +109,8 @@ model Todo {
   title        String      @db.VarChar(200)
   description  String?     @db.Text
   category     NoteCategory
+  priority     TodoPriority @default(P3)
+  tags         String?     @db.Text
   isCompleted  Boolean     @default(false) @map("is_completed")
   dueDate      DateTime    @map("due_date")
   dueTime      DateTime?   @map("due_time")

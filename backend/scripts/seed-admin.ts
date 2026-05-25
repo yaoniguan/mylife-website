@@ -1,4 +1,4 @@
-import bcrypt from "bcryptjs";
+﻿import bcrypt from "bcryptjs";
 import { BookStatus, VideoType } from "@prisma/client";
 import { env } from "../src/config/env.js";
 import { prisma } from "../src/lib/prisma.js";
@@ -38,7 +38,7 @@ async function seedShowcase(): Promise<void> {
           author: "原研哉",
           coverUrl: "https://images.unsplash.com/photo-1512820790803-83ca734da794?w=800",
           status: BookStatus.FINISHED,
-          reflection: "从信息噪音中回到设计本质。",
+          reflection: "在信息噪音中重新理解设计的本质。",
           displayOrder: 1,
         },
         {
@@ -46,7 +46,7 @@ async function seedShowcase(): Promise<void> {
           author: "尤瓦尔·赫拉利",
           coverUrl: "https://images.unsplash.com/photo-1526243741027-444d633d7365?w=800",
           status: BookStatus.READING,
-          reflection: "正在阅读，持续记录观点。",
+          reflection: "阅读中，持续记录关键观点与思考。",
           displayOrder: 2,
         },
       ],

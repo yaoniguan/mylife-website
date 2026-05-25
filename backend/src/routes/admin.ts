@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { BookStatus, NoteCategory, NoteStatus, RepeatType, VideoType } from "@prisma/client";
+import { BookStatus, NoteCategory, NoteStatus, RepeatType, TodoPriority, VideoType } from "@prisma/client";
 import { z } from "zod";
 import { ok, parseOptionalArray, toDateOnly } from "../lib/http.js";
 import { prisma } from "../lib/prisma.js";
@@ -10,10 +10,10 @@ const router = Router();
 
 const noteSchema = z.object({
   title: z.string().min(1),
+  summary: z.string().max(500).optional().nullable(),
   content: z.string().min(1),
   category: z.nativeEnum(NoteCategory),
   tags: z.union([z.string(), z.array(z.string())]).optional(),
-  coverImage: z.string().optional().nullable(),
   status: z.nativeEnum(NoteStatus),
   viewPassword: z.string().optional().nullable(),
 });
@@ -21,6 +21,7 @@ const noteSchema = z.object({
 const albumSchema = z.object({
   name: z.string().min(1),
   description: z.string().optional().nullable(),
+  coverUrl: z.string().optional().nullable(),
   viewPassword: z.string().optional().nullable(),
 });
 
@@ -28,12 +29,27 @@ const todoSchema = z.object({
   title: z.string().min(1),
   description: z.string().optional().nullable(),
   category: z.nativeEnum(NoteCategory),
+  priority: z.nativeEnum(TodoPriority).default(TodoPriority.P3),
+  tags: z.union([z.string(), z.array(z.string())]).optional(),
   dueDate: z.string().min(1),
   dueTime: z.string().optional().nullable(),
   repeatType: z.nativeEnum(RepeatType).default(RepeatType.NONE),
   parentId: z.number().optional().nullable(),
   isCompleted: z.boolean().optional(),
 });
+
+function parseTags(value: string | null): string[] {
+  if (!value) return [];
+  try {
+    const parsed = JSON.parse(value);
+    if (Array.isArray(parsed)) {
+      return parsed.map((item) => String(item)).filter(Boolean);
+    }
+  } catch {
+    // backward-compatible fallback for legacy plain string tags
+  }
+  return value.split(",").map((item) => item.trim()).filter(Boolean);
+}
 
 const bookSchema = z.object({
   title: z.string().min(1),
@@ -62,10 +78,107 @@ const featuredImageSchema = z.object({
   displayOrder: z.coerce.number().int().default(0),
 });
 
-router.get("/notes", async (_req, res, next) => {
+const noteListQuerySchema = z.object({
+  keyword: z.string().trim().optional(),
+  status: z.nativeEnum(NoteStatus).optional(),
+  category: z.nativeEnum(NoteCategory).optional(),
+  tag: z.string().trim().optional(),
+  sortBy: z.enum(["createdAt", "updatedAt", "publishedAt", "title"]).default("updatedAt"),
+  order: z.enum(["asc", "desc"]).default("desc"),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(20),
+});
+
+const todoListQuerySchema = z.object({
+  keyword: z.string().trim().optional(),
+  status: z.enum(["all", "open", "done"]).default("all"),
+  priority: z.nativeEnum(TodoPriority).optional(),
+  tag: z.string().trim().optional(),
+  from: z.string().optional(),
+  to: z.string().optional(),
+  sortBy: z.enum(["createdAt", "dueDate", "priority", "title"]).default("dueDate"),
+  order: z.enum(["asc", "desc"]).default("asc"),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(20),
+});
+
+const noteBatchSchema = z.object({
+  ids: z.array(z.number().int()).min(1),
+  action: z.enum(["publish", "draft", "delete"]),
+});
+
+const todoBatchSchema = z.object({
+  ids: z.array(z.number().int()).min(1),
+  action: z.enum(["complete", "uncomplete", "delete", "reschedule"]),
+  dueDate: z.string().optional(),
+});
+
+function toPagedResult<T>(items: T[], total: number, page: number, pageSize: number) {
+  return {
+    items,
+    total,
+    page,
+    pageSize,
+    totalPages: Math.max(1, Math.ceil(total / pageSize)),
+  };
+}
+
+router.get("/stats", async (_req, res, next) => {
   try {
-    const notes = await prisma.note.findMany({ orderBy: { updatedAt: "desc" } });
-    ok(res, notes);
+    const [notesTotal, notesPublished, todosTotal, todosCompleted, albumsTotal, photosTotal, booksTotal, videosTotal] = await Promise.all([
+      prisma.note.count(),
+      prisma.note.count({ where: { status: NoteStatus.PUBLISHED } }),
+      prisma.todo.count(),
+      prisma.todo.count({ where: { isCompleted: true } }),
+      prisma.album.count(),
+      prisma.photo.count(),
+      prisma.book.count(),
+      prisma.video.count(),
+    ]);
+
+    ok(res, {
+      notesTotal,
+      notesPublished,
+      todosTotal,
+      todosCompleted,
+      todoCompletionRate: todosTotal ? Number(((todosCompleted / todosTotal) * 100).toFixed(1)) : 0,
+      albumsTotal,
+      photosTotal,
+      booksTotal,
+      videosTotal,
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get("/notes", async (req, res, next) => {
+  try {
+    const query = noteListQuerySchema.parse(req.query);
+    const where = {
+      ...(query.status ? { status: query.status } : {}),
+      ...(query.category ? { category: query.category } : {}),
+      ...(query.tag ? { tags: { contains: query.tag } } : {}),
+      ...(query.keyword
+        ? {
+            OR: [
+              { title: { contains: query.keyword } },
+              { summary: { contains: query.keyword } },
+              { content: { contains: query.keyword } },
+            ],
+          }
+        : {}),
+    };
+
+    const total = await prisma.note.count({ where });
+    const notes = await prisma.note.findMany({
+      where,
+      orderBy: { [query.sortBy]: query.order },
+      skip: (query.page - 1) * query.pageSize,
+      take: query.pageSize,
+    });
+    const mapped = notes.map((item) => ({ ...item, tags: parseTags(item.tags) }));
+    ok(res, toPagedResult(mapped, total, query.page, query.pageSize));
   } catch (error) {
     next(error);
   }
@@ -77,10 +190,10 @@ router.post("/notes", async (req, res, next) => {
     const created = await prisma.note.create({
       data: {
         title: body.title,
+        summary: body.summary ?? null,
         content: body.content,
         category: body.category,
         tags: JSON.stringify(parseOptionalArray(body.tags)),
-        coverImage: body.coverImage || null,
         status: body.status,
         viewPassword: body.viewPassword || null,
         publishedAt: body.status === NoteStatus.PUBLISHED ? new Date() : null,
@@ -101,10 +214,10 @@ router.put("/notes/:id", async (req, res, next) => {
       where: { id },
       data: {
         ...(body.title !== undefined ? { title: body.title } : {}),
+        ...(body.summary !== undefined ? { summary: body.summary } : {}),
         ...(body.content !== undefined ? { content: body.content } : {}),
         ...(body.category !== undefined ? { category: body.category } : {}),
         ...(body.tags !== undefined ? { tags: JSON.stringify(parseOptionalArray(body.tags)) } : {}),
-        ...(body.coverImage !== undefined ? { coverImage: body.coverImage } : {}),
         ...(body.status !== undefined
           ? {
               status: body.status,
@@ -126,6 +239,29 @@ router.delete("/notes/:id", async (req, res, next) => {
     const id = Number(req.params.id);
     await prisma.note.delete({ where: { id } });
     ok(res, { id }, "Note deleted");
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.patch("/notes/batch", async (req, res, next) => {
+  try {
+    const body = noteBatchSchema.parse(req.body);
+    if (body.action === "delete") {
+      const deleted = await prisma.note.deleteMany({ where: { id: { in: body.ids } } });
+      ok(res, { affected: deleted.count }, "Notes deleted");
+      return;
+    }
+
+    const status = body.action === "publish" ? NoteStatus.PUBLISHED : NoteStatus.DRAFT;
+    const updated = await prisma.note.updateMany({
+      where: { id: { in: body.ids } },
+      data: {
+        status,
+        publishedAt: status === NoteStatus.PUBLISHED ? new Date() : null,
+      },
+    });
+    ok(res, { affected: updated.count }, "Notes updated");
   } catch (error) {
     next(error);
   }
@@ -195,6 +331,25 @@ router.post("/albums/:id/photos", upload.single("file"), async (req, res, next) 
   }
 });
 
+router.post("/albums/:id/cover", upload.single("file"), async (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    if (!req.file) {
+      throw new Error("Image file is required (field: file)");
+    }
+
+    const image = await saveImageWithThumbnail(req.file);
+    const updated = await prisma.album.update({
+      where: { id },
+      data: { coverUrl: image.url },
+    });
+
+    ok(res, updated, "Album cover uploaded");
+  } catch (error) {
+    next(error);
+  }
+});
+
 router.delete("/photos/:id", async (req, res, next) => {
   try {
     const id = Number(req.params.id);
@@ -205,10 +360,43 @@ router.delete("/photos/:id", async (req, res, next) => {
   }
 });
 
-router.get("/todos", async (_req, res, next) => {
+router.get("/todos", async (req, res, next) => {
   try {
-    const todos = await prisma.todo.findMany({ orderBy: { dueDate: "asc" } });
-    ok(res, todos);
+    const query = todoListQuerySchema.parse(req.query);
+    const where = {
+      ...(query.status === "open" ? { isCompleted: false } : {}),
+      ...(query.status === "done" ? { isCompleted: true } : {}),
+      ...(query.priority ? { priority: query.priority } : {}),
+      ...(query.tag ? { tags: { contains: query.tag } } : {}),
+      ...(query.from || query.to
+        ? {
+            dueDate: {
+              ...(query.from ? { gte: toDateOnly(query.from) } : {}),
+              ...(query.to ? { lte: toDateOnly(query.to) } : {}),
+            },
+          }
+        : {}),
+      ...(query.keyword
+        ? {
+            OR: [{ title: { contains: query.keyword } }, { description: { contains: query.keyword } }],
+          }
+        : {}),
+    };
+
+    const total = await prisma.todo.count({ where });
+    const todos = await prisma.todo.findMany({
+      where,
+      orderBy: [{ [query.sortBy]: query.order }, { createdAt: "desc" }],
+      skip: (query.page - 1) * query.pageSize,
+      take: query.pageSize,
+      include: { subtasks: true },
+    });
+    const mapped = todos.map((item) => ({
+      ...item,
+      tags: parseTags(item.tags),
+      subtasks: item.subtasks.map((sub) => ({ ...sub, tags: parseTags(sub.tags) })),
+    }));
+    ok(res, toPagedResult(mapped, total, query.page, query.pageSize));
   } catch (error) {
     next(error);
   }
@@ -222,6 +410,8 @@ router.post("/todos", async (req, res, next) => {
         title: body.title,
         description: body.description ?? null,
         category: body.category,
+        priority: body.priority,
+        tags: JSON.stringify(parseOptionalArray(body.tags)),
         dueDate: toDateOnly(body.dueDate),
         dueTime: body.dueTime ? new Date(body.dueTime) : null,
         repeatType: body.repeatType,
@@ -246,6 +436,8 @@ router.put("/todos/:id", async (req, res, next) => {
         ...(body.title !== undefined ? { title: body.title } : {}),
         ...(body.description !== undefined ? { description: body.description } : {}),
         ...(body.category !== undefined ? { category: body.category } : {}),
+        ...(body.priority !== undefined ? { priority: body.priority } : {}),
+        ...(body.tags !== undefined ? { tags: JSON.stringify(parseOptionalArray(body.tags)) } : {}),
         ...(body.dueDate !== undefined ? { dueDate: toDateOnly(body.dueDate) } : {}),
         ...(body.dueTime !== undefined ? { dueTime: body.dueTime ? new Date(body.dueTime) : null } : {}),
         ...(body.repeatType !== undefined ? { repeatType: body.repeatType } : {}),
@@ -270,6 +462,41 @@ router.delete("/todos/:id", async (req, res, next) => {
     const id = Number(req.params.id);
     await prisma.todo.delete({ where: { id } });
     ok(res, { id }, "Todo deleted");
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.patch("/todos/batch", async (req, res, next) => {
+  try {
+    const body = todoBatchSchema.parse(req.body);
+    if (body.action === "delete") {
+      const deleted = await prisma.todo.deleteMany({ where: { id: { in: body.ids } } });
+      ok(res, { affected: deleted.count }, "Todos deleted");
+      return;
+    }
+
+    if (body.action === "reschedule") {
+      if (!body.dueDate) {
+        throw new Error("dueDate is required for reschedule");
+      }
+      const updated = await prisma.todo.updateMany({
+        where: { id: { in: body.ids } },
+        data: { dueDate: toDateOnly(body.dueDate) },
+      });
+      ok(res, { affected: updated.count }, "Todos rescheduled");
+      return;
+    }
+
+    const complete = body.action === "complete";
+    const updated = await prisma.todo.updateMany({
+      where: { id: { in: body.ids } },
+      data: {
+        isCompleted: complete,
+        completedAt: complete ? new Date() : null,
+      },
+    });
+    ok(res, { affected: updated.count }, "Todos updated");
   } catch (error) {
     next(error);
   }

@@ -2,6 +2,7 @@
 import { useParams } from "react-router-dom";
 import { PageTransition } from "../components/animations/PageTransition";
 import { api } from "../lib/api";
+import { resolveAssetUrl } from "../lib/assets";
 import type { Album } from "../types";
 
 export function AlbumDetailPage() {
@@ -12,7 +13,7 @@ export function AlbumDetailPage() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    api.get<Album>(`/albums/${albumId}`).then(setAlbum).catch((e) => setError(e.message));
+    api.get<Album>(`/albums/${albumId}`).then(setAlbum).catch((e) => setError((e as Error).message));
   }, [albumId]);
 
   const verify = async (e: FormEvent) => {
@@ -32,8 +33,13 @@ export function AlbumDetailPage() {
         <h1 className="section-title">相册详情</h1>
         <p>{error || "加载中..."}</p>
         <form className="card" onSubmit={verify}>
-          <label>相册密码<input value={password} onChange={(e) => setPassword(e.target.value)} /></label>
-          <button type="submit" className="btn">验证并查看</button>
+          <label>
+            相册密码
+            <input value={password} onChange={(e) => setPassword(e.target.value)} />
+          </label>
+          <button type="submit" className="btn">
+            验证并查看
+          </button>
         </form>
       </PageTransition>
     );
@@ -42,10 +48,10 @@ export function AlbumDetailPage() {
   return (
     <PageTransition>
       <h1 className="section-title">{album.name}</h1>
-      <p>{album.description}</p>
+      <p className="page-subtitle">{album.description ?? "暂无描述"}</p>
       <div className="grid grid-3">
         {(album.photos || []).map((photo) => (
-          <img key={photo.id} src={`http://localhost:4000${photo.thumbnailUrl || photo.url}`} alt="album" style={{ width: "100%", borderRadius: 8 }} />
+          <img key={photo.id} src={resolveAssetUrl(photo.thumbnailUrl || photo.url)} alt="album" style={{ width: "100%", borderRadius: 10 }} />
         ))}
       </div>
     </PageTransition>

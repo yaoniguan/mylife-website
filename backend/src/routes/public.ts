@@ -1,12 +1,105 @@
 import { Router } from "express";
 import { z } from "zod";
-import { NoteStatus } from "@prisma/client";
+import { NoteCategory, NoteStatus, RepeatType, TodoPriority } from "@prisma/client";
 import { ok, fail } from "../lib/http.js";
 import { prisma } from "../lib/prisma.js";
 
 const router = Router();
 
 const passwordSchema = z.object({ password: z.string().min(1) });
+const noteQuerySchema = z.object({
+  category: z.enum(["LIFE", "STUDY"]).optional(),
+  tag: z.string().optional(),
+  sortBy: z.enum(["publishedAt", "updatedAt", "createdAt"]).optional().default("publishedAt"),
+  order: z.enum(["asc", "desc"]).optional().default("desc"),
+});
+const todoQuerySchema = z.object({
+  status: z.enum(["open", "done", "all"]).optional().default("all"),
+  priority: z.nativeEnum(TodoPriority).optional(),
+  tag: z.string().optional(),
+  from: z.string().optional(),
+  to: z.string().optional(),
+  sortBy: z.enum(["dueDate", "priority", "createdAt"]).optional().default("dueDate"),
+  order: z.enum(["asc", "desc"]).optional().default("asc"),
+});
+
+type AlbumCardInput = {
+  id: number;
+  name: string;
+  description: string | null;
+  coverUrl: string | null;
+  viewPassword: string | null;
+  createdAt: Date;
+  photos: Array<{ id: number; url: string; thumbnailUrl: string | null }>;
+  _count?: { photos: number };
+};
+
+function resolveAlbumCoverUrl(album: AlbumCardInput): string | null {
+  if (album.coverUrl) return album.coverUrl;
+  const firstPhoto = album.photos[0];
+  if (!firstPhoto) return null;
+  return firstPhoto.thumbnailUrl ?? firstPhoto.url;
+}
+
+function toAlbumCard(album: AlbumCardInput) {
+  return {
+    id: album.id,
+    name: album.name,
+    description: album.description,
+    createdAt: album.createdAt,
+    hasPassword: Boolean(album.viewPassword),
+    photoCount: album._count?.photos ?? album.photos.length,
+    coverUrl: album.coverUrl,
+    coverPhoto: album.photos[0] ?? null,
+    displayCoverUrl: resolveAlbumCoverUrl(album),
+  };
+}
+
+function parseTags(value: string | null): string[] {
+  if (!value) return [];
+  try {
+    const parsed = JSON.parse(value);
+    if (Array.isArray(parsed)) {
+      return parsed.map((item) => String(item)).filter(Boolean);
+    }
+  } catch {
+    // backward-compatible fallback for legacy plain string tags
+  }
+  return value.split(",").map((item) => item.trim()).filter(Boolean);
+}
+
+function toStartOfDay(value: string): Date {
+  const date = new Date(value);
+  date.setHours(0, 0, 0, 0);
+  return date;
+}
+
+function toEndOfDay(value: string): Date {
+  const date = new Date(value);
+  date.setHours(23, 59, 59, 999);
+  return date;
+}
+
+function toPublicNoteDetail(note: {
+  id: number;
+  title: string;
+  summary: string | null;
+  content: string;
+  category: NoteCategory;
+  tags: string | null;
+  status: NoteStatus;
+  viewPassword: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+  publishedAt: Date | null;
+}) {
+  return {
+    ...note,
+    tags: parseTags(note.tags),
+    hasPassword: Boolean(note.viewPassword),
+    viewPassword: undefined,
+  };
+}
 
 router.get("/health", (_req, res) => {
   ok(res, { status: "ok", timestamp: new Date().toISOString() });
@@ -14,13 +107,24 @@ router.get("/health", (_req, res) => {
 
 router.get("/home/summary", async (_req, res, next) => {
   try {
-    const [notes, photos, todos] = await Promise.all([
+    const [notes, albums, todos] = await Promise.all([
       prisma.note.findMany({ where: { status: NoteStatus.PUBLISHED }, orderBy: { publishedAt: "desc" }, take: 5 }),
-      prisma.photo.findMany({ orderBy: { createdAt: "desc" }, take: 8, include: { album: true } }),
+      prisma.album.findMany({
+        orderBy: { createdAt: "desc" },
+        take: 8,
+        include: {
+          photos: { orderBy: { createdAt: "asc" }, take: 1 },
+          _count: { select: { photos: true } },
+        },
+      }),
       prisma.todo.findMany({ where: { isCompleted: false }, orderBy: { dueDate: "asc" }, take: 8 }),
     ]);
 
-    ok(res, { notes, photos, todos });
+    ok(res, {
+      notes,
+      albums: albums.map((item) => toAlbumCard(item)),
+      todos,
+    });
   } catch (error) {
     next(error);
   }
@@ -28,22 +132,34 @@ router.get("/home/summary", async (_req, res, next) => {
 
 router.get("/notes", async (_req, res, next) => {
   try {
+    const query = noteQuerySchema.parse(_req.query);
     const notes = await prisma.note.findMany({
-      where: { status: NoteStatus.PUBLISHED },
-      orderBy: { publishedAt: "desc" },
+      where: {
+        status: NoteStatus.PUBLISHED,
+        ...(query.category ? { category: query.category } : {}),
+      },
+      orderBy: { [query.sortBy]: query.order },
       select: {
         id: true,
         title: true,
+        summary: true,
         category: true,
         tags: true,
-        coverImage: true,
         createdAt: true,
+        updatedAt: true,
         publishedAt: true,
         viewPassword: true,
       },
     });
 
-    const sanitized = notes.map((item) => ({ ...item, hasPassword: Boolean(item.viewPassword), viewPassword: undefined }));
+    const sanitized = notes
+      .map((item) => ({
+        ...item,
+        tags: parseTags(item.tags),
+        hasPassword: Boolean(item.viewPassword),
+        viewPassword: undefined,
+      }))
+      .filter((item) => (query.tag ? item.tags.includes(query.tag) : true));
     ok(res, sanitized);
   } catch (error) {
     next(error);
@@ -64,7 +180,7 @@ router.get("/notes/:id", async (req, res, next) => {
       return;
     }
 
-    ok(res, note);
+    ok(res, toPublicNoteDetail(note));
   } catch (error) {
     next(error);
   }
@@ -81,7 +197,7 @@ router.post("/notes/:id/verify-password", async (req, res, next) => {
     }
 
     if (!note.viewPassword) {
-      ok(res, note);
+      ok(res, toPublicNoteDetail(note));
       return;
     }
 
@@ -90,7 +206,7 @@ router.post("/notes/:id/verify-password", async (req, res, next) => {
       return;
     }
 
-    ok(res, note);
+    ok(res, toPublicNoteDetail(note));
   } catch (error) {
     next(error);
   }
@@ -100,19 +216,13 @@ router.get("/albums", async (_req, res, next) => {
   try {
     const albums = await prisma.album.findMany({
       orderBy: { createdAt: "desc" },
-      include: { photos: { orderBy: { createdAt: "asc" }, take: 1 } },
+      include: {
+        photos: { orderBy: { createdAt: "asc" }, take: 1 },
+        _count: { select: { photos: true } },
+      },
     });
 
-    const transformed = albums.map((album) => ({
-      id: album.id,
-      name: album.name,
-      description: album.description,
-      createdAt: album.createdAt,
-      hasPassword: Boolean(album.viewPassword),
-      coverPhoto: album.photos[0] ?? null,
-    }));
-
-    ok(res, transformed);
+    ok(res, albums.map((item) => toAlbumCard(item)));
   } catch (error) {
     next(error);
   }
@@ -161,8 +271,51 @@ router.post("/albums/:id/verify-password", async (req, res, next) => {
 
 router.get("/todos", async (_req, res, next) => {
   try {
-    const todos = await prisma.todo.findMany({ orderBy: { dueDate: "asc" } });
-    ok(res, todos);
+    const query = todoQuerySchema.parse(_req.query);
+    const rangeStart = query.from ? toStartOfDay(query.from) : null;
+    const rangeEnd = query.to ? toEndOfDay(query.to) : null;
+
+    const rangeWhere = rangeEnd
+      ? {
+          OR: [
+            {
+              repeatType: RepeatType.NONE,
+              dueDate: {
+                ...(rangeStart ? { gte: rangeStart } : {}),
+                lte: rangeEnd,
+              },
+            },
+            {
+              repeatType: { not: RepeatType.NONE },
+              dueDate: { lte: rangeEnd },
+            },
+          ],
+        }
+      : rangeStart
+        ? {
+            OR: [
+              { repeatType: RepeatType.NONE, dueDate: { gte: rangeStart } },
+              { repeatType: { not: RepeatType.NONE } },
+            ],
+          }
+        : {};
+
+    const todos = await prisma.todo.findMany({
+      where: {
+        ...(query.status === "open" ? { isCompleted: false } : {}),
+        ...(query.status === "done" ? { isCompleted: true } : {}),
+        ...(query.priority ? { priority: query.priority } : {}),
+        ...rangeWhere,
+      },
+      orderBy: { [query.sortBy]: query.order },
+      include: {
+        subtasks: true,
+      },
+    });
+    const withTags = todos
+      .map((item) => ({ ...item, tags: parseTags(item.tags), subtasks: item.subtasks.map((sub) => ({ ...sub, tags: parseTags(sub.tags) })) }))
+      .filter((item) => (query.tag ? item.tags.includes(query.tag) : true));
+    ok(res, withTags);
   } catch (error) {
     next(error);
   }
